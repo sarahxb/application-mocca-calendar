@@ -235,7 +235,7 @@
       <cache>long</cache>
     </property>
     <property>
-      <code>require(['moment'], function(moment) {
+      <code>require(['jquery', 'moment'], function(jQuery, moment) {
 
   function disable(element) { element.setAttribute('disabled','disabled'); setEditorReadOnly(element, true) }
   function enable(element) { element.removeAttribute('disabled'); setEditorReadOnly(element, false) }

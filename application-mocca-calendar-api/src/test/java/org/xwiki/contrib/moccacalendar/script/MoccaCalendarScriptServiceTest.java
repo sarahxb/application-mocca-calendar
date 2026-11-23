@@ -114,6 +114,7 @@ class MoccaCalendarScriptServiceTest
 
         assertFalse(this.scriptService.moveUploadedFiles(PLACEHOLDER_REFERENCE, eventReference));
 
+        verify(this.temporaryAttachmentSessionsManager, never()).getUploadedAttachments(any(DocumentReference.class));
         verify(this.temporaryAttachmentSessionsManager, never()).temporarilyAttach(any(), any());
     }
 
@@ -123,7 +124,7 @@ class MoccaCalendarScriptServiceTest
         when(this.temporaryAttachmentSessionsManager.getUploadedAttachments(PLACEHOLDER_REFERENCE))
             .thenReturn(List.of());
 
-        this.scriptService.moveUploadedFiles(PLACEHOLDER_REFERENCE, EVENT_REFERENCE);
+        assertTrue(this.scriptService.moveUploadedFiles(PLACEHOLDER_REFERENCE, EVENT_REFERENCE));
 
         verify(this.temporaryAttachmentSessionsManager, never()).temporarilyAttach(any(), any());
     }
@@ -139,7 +140,8 @@ class MoccaCalendarScriptServiceTest
         doThrow(new TemporaryAttachmentException("Storage error")).when(this.temporaryAttachmentSessionsManager)
             .temporarilyAttach(image, EVENT_REFERENCE);
 
-        this.scriptService.moveUploadedFiles(PLACEHOLDER_REFERENCE, EVENT_REFERENCE);
+        // The move is best-effort: a file that can't be moved doesn't fail it.
+        assertTrue(this.scriptService.moveUploadedFiles(PLACEHOLDER_REFERENCE, EVENT_REFERENCE));
 
         // The other files are still moved.
         verify(this.temporaryAttachmentSessionsManager).temporarilyAttach(file, EVENT_REFERENCE);
@@ -154,6 +156,14 @@ class MoccaCalendarScriptServiceTest
         when(this.temporaryAttachmentSessionsManager.removeUploadedAttachments(EVENT_REFERENCE)).thenReturn(true);
 
         assertTrue(this.scriptService.removeUploadedFiles(EVENT_REFERENCE));
+    }
+
+    @Test
+    void removeUploadedFilesWithoutUploadedFiles()
+    {
+        when(this.temporaryAttachmentSessionsManager.removeUploadedAttachments(EVENT_REFERENCE)).thenReturn(false);
+
+        assertFalse(this.scriptService.removeUploadedFiles(EVENT_REFERENCE));
     }
 
     @Test

@@ -49,8 +49,10 @@
     #end
     #foreach ($_uploadedFile in $_uploadedFiles)
       #if ($_temporaryAttachments.containsKey($_uploadedFile))
-        #set ($discard = $eventDoc.addAttachment($_uploadedFile,
-          $_temporaryAttachments.get($_uploadedFile).contentInputStream))
+        #set ($_content = $_temporaryAttachments.get($_uploadedFile).contentInputStream)
+        #set ($discard = $eventDoc.addAttachment($_uploadedFile, $_content))
+        ## The content is copied to the attachment, so the stream isn't needed anymore.
+        #set ($discard = $_content.close())
       #end
     #end
   #end

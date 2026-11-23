@@ -645,6 +645,8 @@ if (typeof(XWiki) == "undefined" || typeof(XWiki.widgets) == "undefined" || type
           // Editors created while CKEditor was loading haven't loaded their configuration yet (it's asynchronous).
           Object.values(ckeditor.instances).filter(editor =&gt; editor.status === 'unloaded').forEach(configure);
         });
+      }, function() {
+        // The editor isn't loaded on this page (see $loadDescriptionEditor), so there's nothing to configure.
       });
     },
 
@@ -1881,10 +1883,10 @@ $xwiki.ssx.use("MoccaCalendar.Code.Macro", $parameterMap)
 
 #set($canCreateEvents = $xwiki.hasAccessLevel("edit", $xcontext.getUser(), $calendarDoc))
 ## The event modal loads its form with xpage=plain, which doesn't include skin extensions, so the description editor
-## has to be loaded with the calendar. Only the users who can edit events need it: the events of the calendar page
-## have its rights, but the events of the other pages (wiki or space filter) can have different rights, so the editor
-## is loaded for all the logged in users in that case.
-#set ($mayEditEvents = $canCreateEvents || ($filter != 'page' &amp;&amp; "$!xcontext.userReference" != ''))
+## has to be loaded with the calendar. Only the users who can edit events need it, but each event has its own rights,
+## which can differ from the rights of the calendar page (e.g. events from other pages or wikis, or rights set on the
+## events only), so the editor is loaded for the users who can create events and for all the logged in users.
+#set ($mayEditEvents = $canCreateEvents || "$!xcontext.userReference" != '')
 #set ($loadDescriptionEditor = $mayEditEvents &amp;&amp; $disableCreationEvent == '')
 
 ## Macro for the modal that's used on deleting an event
