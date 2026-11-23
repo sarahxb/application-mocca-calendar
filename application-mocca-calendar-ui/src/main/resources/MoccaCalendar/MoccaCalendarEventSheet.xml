@@ -429,12 +429,16 @@ $doc.display($field)
       #set ($moreURL = $services.rendering.escape($escapetool.xml($eventViewURL), 'xwiki/2.1'))
       #set ($moreLabel = $services.rendering.escape($escapetool.xml(
         $services.localization.render('MoccaCalendar.calendarevent.description.more')), 'xwiki/2.1'))
-    : &lt;div class="moccacal-description-preview"&gt;{{html clean="false"}}$previewHtml{{/html}}&lt;/div&gt;##
-&lt;a class="moccacal-description-more" href="$moreURL"#if (!$descriptionPreview.truncated) hidden#end&gt;$moreLabel&lt;/a&gt;
-
+      ## The link is also revealed by JavaScript when the preview is cut by its line limit.
+      #set ($moreHidden = '')
+      #if (!$descriptionPreview.truncated)
+        #set ($moreHidden = ' hidden')
+      #end
+      : &lt;div class="moccacal-description-preview"&gt;{{html clean="false"}}$previewHtml{{/html}}&lt;/div&gt;##
+        &lt;a class="moccacal-description-more" href="$moreURL"$moreHidden&gt;$moreLabel&lt;/a&gt;
     #else
-    ## Same as for the modal preview above.
-    : {{html clean="false"}}$!eventInstance.getDescriptionHtml().replace('{{', '&amp;#123;&amp;#123;'){{/html}}
+      ## Same as for the modal preview above.
+      : {{html clean="false"}}$!eventInstance.getDescriptionHtml().replace('{{', '&amp;#123;&amp;#123;'){{/html}}
     #end
     ; &lt;label for="showAuthor"&gt;$services.rendering.escape($escapetool.xml($doc.displayPrettyName('showAuthor', false, false)), 'xwiki/2.1')&lt;/label&gt;
     : $doc.display('showAuthor')

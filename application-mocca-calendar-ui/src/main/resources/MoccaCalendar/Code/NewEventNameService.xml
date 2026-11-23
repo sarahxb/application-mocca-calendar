@@ -57,6 +57,13 @@
     #set($eventSpaceRef = $services.model.createSpaceReference("${eventName}_${xwiki.jodatime.getDateTime().getMillis()}", $parentRef))
     #set($eventName = $eventSpaceRef.getName())
   #end
+  ## The files uploaded in the description editor were uploaded to the page the creation form was displayed for, so
+  ## they have to be moved to the event page in order to be attached to it on save.
+  #if ("$!request.uploadedFilesDocument" != '' &amp;&amp; $services.csrf.isTokenValid($request.form_token))
+    #set ($discard = $services.moccacalendar.moveUploadedFiles(
+      $services.model.resolveDocument($request.uploadedFilesDocument),
+      $services.model.createDocumentReference('WebHome', $eventSpaceRef)))
+  #end
   #jsonResponse( { 'name' : $eventName, 'parent' : $services.model.serialize( $parentRef ) } )
 #end
 {{/velocity}}</content>
