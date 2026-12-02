@@ -38,7 +38,6 @@ import javax.inject.Provider;
 import javax.inject.Singleton;
 
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.joda.time.DateTime;
 import org.slf4j.Logger;
 import org.xwiki.component.annotation.Component;
@@ -71,7 +70,6 @@ import org.xwiki.script.service.ScriptService;
 import org.xwiki.security.authorization.ContextualAuthorizationManager;
 import org.xwiki.security.authorization.Right;
 import org.xwiki.stability.Unstable;
-import org.xwiki.store.TemporaryAttachmentException;
 import org.xwiki.store.TemporaryAttachmentSessionsManager;
 import org.xwiki.wiki.descriptor.WikiDescriptor;
 import org.xwiki.wiki.descriptor.WikiDescriptorManager;
@@ -80,7 +78,6 @@ import org.xwiki.wiki.manager.WikiManagerException;
 import com.xpn.xwiki.XWikiContext;
 import com.xpn.xwiki.XWikiException;
 import com.xpn.xwiki.api.Document;
-import com.xpn.xwiki.doc.XWikiAttachment;
 import com.xpn.xwiki.doc.XWikiDocument;
 import com.xpn.xwiki.objects.BaseObject;
 
@@ -960,52 +957,11 @@ public class MoccaCalendarScriptService implements ScriptService
     }
 
     /**
-     * Makes the files uploaded with the WYSIWYG editor while creating an event available to the page of that event.
-     * The name of the event page is known only on save, so the form to create an event is displayed for a placeholder
-     * page and the files are uploaded to it. The uploaded files are kept in the session of the current user until the
-     * page they were uploaded to is saved, so they have to be moved to the event page before it is saved.
-     * <p>
-     * Only the files of the current session are moved, and only if the current user and the author of the calling
-     * script can edit the event page, which has to be in the same wiki as the placeholder page.
-     * <p>
-     * This is done on a best-effort basis: a file that can't be moved is logged and skipped, so that the event is still
-     * created (without that file) instead of failing. The files stay registered for the placeholder page too, because
-     * removing them from it would delete their content, which is shared with the event page. Once the event page is
-     * saved, this content is deleted, so the placeholder page must not be used again: use a new one for each event.
-     *
-     * @param placeholderReference the page the files were uploaded to
-     * @param eventReference the page of the new event
-     * @return {@code true} if the files were moved, {@code false} if they weren't because of missing rights or because
-     *     the pages are in different wikis
-     * @since 2.23.0
-     */
-    @Unstable
-    public boolean moveUploadedFiles(DocumentReference placeholderReference, DocumentReference eventReference)
-    {
-        if (!placeholderReference.getWikiReference().equals(eventReference.getWikiReference())
-            || !this.contextualAuthorizationManager.hasAccess(Right.EDIT, eventReference)) {
-            return false;
-        }
-        for (XWikiAttachment attachment : this.temporaryAttachmentSessionsManager
-            .getUploadedAttachments(placeholderReference)) {
-            try {
-                this.temporaryAttachmentSessionsManager.temporarilyAttach(attachment, eventReference);
-            } catch (TemporaryAttachmentException e) {
-                this.logger.warn("Failed to move the uploaded file [{}] from [{}] to [{}]. Root cause is [{}].",
-                    attachment.getFilename(), placeholderReference, eventReference,
-                    ExceptionUtils.getRootCauseMessage(e));
-            }
-        }
-        return true;
-    }
-
-    /**
      * Forgets the files uploaded with the WYSIWYG editor for the given page, and deletes their temporary content. The
      * save action does it when a page is saved, so this has to be done by the pages that save it themselves, once the
      * uploaded files are attached to it.
      * <p>
-     * Only the files of the current session are removed, and only if the current user and the author of the calling
-     * script can edit the page.
+     * Only the files of the current session are removed, and only if the current user can edit the page.
      *
      * @param documentReference the page the files were uploaded to
      * @return {@code true} if the files were removed, {@code false} if there were none or if the rights are missing

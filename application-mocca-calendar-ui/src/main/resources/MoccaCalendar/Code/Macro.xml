@@ -244,8 +244,8 @@ if (typeof(XWiki) == "undefined" || typeof(XWiki.widgets) == "undefined" || type
   showCreateEvent: function(extraParams) {
     var params = extraParams || '';
     // The form is displayed for a placeholder page, and the files uploaded in it are kept for this page until the
-    // event is saved (see NewEventNameService). Use a new placeholder for each event, so that the files of the previous
-    // events are not listed or moved again.
+    // event is saved (see NewEventUploadedFilesListener). Use a new placeholder for each event, so that the files of the
+    // previous events are not listed or attached again.
     var placeholderName = 'randomPage' + Math.random().toString(36).substring(2, 12);
     var pageURL = this.createEventBaseUrl.replace(/\/randomPage[^\/?#]*/, '/' + placeholderName);
     return new XWiki.MoccaCalendar.MoccaCalendarPopup({pageURL: pageURL + params}, this);
@@ -464,9 +464,7 @@ if (typeof(XWiki) == "undefined" || typeof(XWiki.widgets) == "undefined" || type
           'outputSyntax': 'plain',
           'newEvent' : name,
           'parent': $F($("calendarParent")),
-          'transformations': 'macro',
-          'uploadedFilesDocument': this.getUploadedFilesDocument(),
-          'form_token': this.helper.formToken
+          'transformations': 'macro'
         },
         onSuccess: function(response) {
           try {
@@ -503,7 +501,13 @@ if (typeof(XWiki) == "undefined" || typeof(XWiki.widgets) == "undefined" || type
     */
     saveEvent: function(parentCalendar, newEventName) {
       var saveUrl;
+      var saveParameters = {};
       if (this.interactionParameters.isNew) {
+        // The files of the description were uploaded to the placeholder page of the form: name it, so that they are
+        // attached to the new event (see NewEventUploadedFilesListener). Remember it, because after a failed save the
+        // returned form is displayed for the event page.
+        this.uploadedFilesDocument = this.uploadedFilesDocument || this.getUploadedFilesDocument();
+        saveParameters.uploadedFilesDocument = this.uploadedFilesDocument;
         var calendarRef = XWiki.Model.resolve(parentCalendar, XWiki.EntityType.SPACE);
         var newEventSpaceRef = new XWiki.EntityReference(newEventName, XWiki.EntityType.SPACE, calendarRef);
         var newEventRef = new XWiki.EntityReference("WebHome", XWiki.EntityType.DOCUMENT, newEventSpaceRef);
@@ -539,6 +543,7 @@ if (typeof(XWiki) == "undefined" || typeof(XWiki.widgets) == "undefined" || type
         });
       }
       this.content.request({
+        parameters: saveParameters,
         onSuccess: function() {
           this.saving = false;
           this.savingBox.hide();
@@ -685,8 +690,8 @@ if (typeof(XWiki) == "undefined" || typeof(XWiki.widgets) == "undefined" || type
     },
 
     /**
-     * The page the files of the modal editor are uploaded to. For a new event, it's a placeholder page, so the files
-     * have to be moved to the event page before it's saved (see NewEventNameService).
+     * The page the files of the modal editor are uploaded to. For a new event, it's a placeholder page, so the save
+     * request has to name it for the files to be attached to the event page (see NewEventUploadedFilesListener).
      */
     getUploadedFilesDocument: function() {
       var editor = this.getModalEditors()[0];
