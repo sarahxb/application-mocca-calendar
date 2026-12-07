@@ -1858,11 +1858,11 @@ $xwiki.ssx.use("MoccaCalendar.Code.Macro", $parameterMap)
     #set ($class = $document.getObject('MoccaCalendar.MoccaCalendarSubscribeClass'))
     #if ($class.getValue('globalDisplay') == '1')
       #set ($discard =  $properties.add({
-      'iCal': $escapetool.xml($class.getValue('iCal')),
-      'gCal': $escapetool.xml($class.getValue('gCal')),
-      'gApiKey': $escapetool.xml($class.getValue('gApiKey')),
-      'color': $escapetool.xml($class.getValue('color')),
-      'textColor': $escapetool.xml($class.getValue('textColor'))
+      'iCal': $class.getValue('iCal'),
+      'gCal': $class.getValue('gCal'),
+      'gApiKey': $class.getValue('gApiKey'),
+      'color': $class.getValue('color'),
+      'textColor': $class.getValue('textColor')
       }))
     #end
   #end
@@ -1873,11 +1873,11 @@ $xwiki.ssx.use("MoccaCalendar.Code.Macro", $parameterMap)
   #set($iCals = $stringtool.split($iCalList, ','))
   #foreach($iCal in $iCals)
     #set($json = $xwiki.getDocument('Calendar.ICalToJSON').getURL('get', "iCal=$escapetool.url($stringtool.strip($iCal))"))
-    {
-       url: "$json&amp;outputSyntax=plain&amp;startfield=datetime",
-       backgroundColor: "$color",
-       textColor: "$textColor"
-    }
+    $jsontool.serialize({
+       'url': "$json&amp;outputSyntax=plain&amp;startfield=datetime",
+       'backgroundColor': "$color",
+       'textColor': "$textColor"
+    })
     #if($foreach.count &lt; $iCals.size())
       ,
     #end
@@ -1888,12 +1888,12 @@ $xwiki.ssx.use("MoccaCalendar.Code.Macro", $parameterMap)
 #macro(handleGoogleCalendarSources $gCalList $apiKey $color, $textColor)
   #set($googleCalendars = $stringtool.split($gCalList, ','))
   #foreach($calendar in $googleCalendars)
-    {
-      googleCalendarId: "$stringtool.strip($calendar)",
-      googleCalendarApiKey: "$apiKey",
-      backgroundColor: "$color",
-      textColor: "$textColor"
-    }
+    $jsontool.serialize({
+      'googleCalendarId': "$stringtool.strip($calendar)",
+      'googleCalendarApiKey': "$apiKey",
+      'backgroundColor': "$color",
+      'textColor': "$textColor"
+    })
     #if($foreach.count &lt; $googleCalendars.size())
       ,
     #end
