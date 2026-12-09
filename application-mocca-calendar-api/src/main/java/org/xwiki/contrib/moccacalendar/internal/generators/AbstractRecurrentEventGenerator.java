@@ -168,15 +168,19 @@ public abstract class AbstractRecurrentEventGenerator implements RecurrentEventG
      * @param cal the calendar, set to the start of the first instance of the event
      * @param duration the duration of an instance in milliseconds
      * @param dateFrom the date at or after which the instance should end
+     * @param pos optional generator-specific values passed on to
+     *     {@link #incrementCalendarByOnePeriod(Calendar, int...)} (e.g. the occurrence of the weekday in the month for
+     *     monthly specific events)
      * @throws Exception if something went wrong while jumping to the event (e.g. the recurrent event starting too
      *     far in the past.
      */
-    protected void jumpToFirstEventAfterDate(Calendar cal, final long duration, final Date dateFrom) throws Exception
+    protected void jumpToFirstEventAfterDate(Calendar cal, final long duration, final Date dateFrom, int... pos)
+        throws Exception
     {
         int i = 0;
         // stupid, inefficient, but should work
         while (cal.getTimeInMillis() + duration < dateFrom.getTime()) {
-            incrementCalendarByOnePeriod(cal);
+            incrementCalendarByOnePeriod(cal, pos);
             i += 1;
             if (i > MAX_SKIPPED_INSTANCES) {
                 throw new Exception("Event recurrence limit reached.");
