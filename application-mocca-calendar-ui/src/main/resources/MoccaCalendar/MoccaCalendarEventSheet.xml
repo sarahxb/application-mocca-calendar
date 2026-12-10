@@ -437,8 +437,8 @@ $doc.display($field)
       : &lt;div class="moccacal-description-preview"&gt;{{html clean="false"}}$previewHtml{{/html}}&lt;/div&gt;##
         &lt;a class="moccacal-description-more" href="$moreURL"$moreHidden&gt;$moreLabel&lt;/a&gt;
     #else
-    ## The description is already rendered to HTML: output it as raw HTML so that it's not parsed again as wiki syntax.
-    : {{html clean="false"}}$!eventInstance.getDescriptionHtml(){{/html}}
+      ## The description is already rendered to HTML: output it as raw HTML so that it's not parsed again as wiki syntax.
+      : {{html clean="false"}}$!eventInstance.getDescriptionHtml(){{/html}}
     #end
     ; &lt;label for="showAuthor"&gt;$services.rendering.escape($escapetool.xml($doc.displayPrettyName('showAuthor', false, false)), 'xwiki/2.1')&lt;/label&gt;
     : $doc.display('showAuthor')
