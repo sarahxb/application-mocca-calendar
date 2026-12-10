@@ -408,7 +408,8 @@ $doc.display($field)
     ; &lt;label for="description"&gt;
         $services.rendering.escape($escapetool.xml($doc.displayPrettyName('description', false, false)), 'xwiki/2.1')
       &lt;/label&gt;
-    : $eventInstance.getDescriptionHtml()
+    ## The description is already rendered to HTML: output it as raw HTML so that it's not parsed again as wiki syntax.
+    : {{html clean="false"}}$!eventInstance.getDescriptionHtml(){{/html}}
     ; &lt;label for="backgroundColor"&gt;
         $services.rendering.escape($escapetool.xml(
           $doc.displayPrettyName('backgroundColor', false, false)), 'xwiki/2.1')
