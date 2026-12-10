@@ -503,9 +503,9 @@ if (typeof(XWiki) == "undefined" || typeof(XWiki.widgets) == "undefined" || type
       var saveUrl;
       var saveParameters = {};
       if (this.interactionParameters.isNew) {
-        // The files of the description were uploaded to the placeholder page of the form: name it, so that they are
-        // attached to the new event (see NewEventUploadedFilesListener). Remember it, because after a failed save the
-        // returned form is displayed for the event page.
+        // The uploaded files in the description are attached to the form's placeholder page. Send the placeholder page
+        // on the save request so the files are moved to the new event (see NewEventUploadedFilesListener). Keep the
+        // placeholder page, as a failed save reloads the form for the event page.
         this.uploadedFilesDocument = this.uploadedFilesDocument || this.getUploadedFilesDocument();
         saveParameters.uploadedFilesDocument = this.uploadedFilesDocument;
         var calendarRef = XWiki.Model.resolve(parentCalendar, XWiki.EntityType.SPACE);
