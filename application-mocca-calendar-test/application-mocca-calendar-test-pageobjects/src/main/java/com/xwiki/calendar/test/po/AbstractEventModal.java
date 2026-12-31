@@ -27,7 +27,7 @@ import org.xwiki.test.ui.po.BaseElement;
  * Base class for the dialog used to view, create and edit calendar events.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public abstract class AbstractEventModal extends BaseElement
 {
@@ -67,11 +67,12 @@ public abstract class AbstractEventModal extends BaseElement
      */
     public String getDialogTitle()
     {
+        // No element holds only the title text: the XWiki dialog adds its close button at the end of the title.
         WebElement title = getDialog().findElement(By.className("xdialog-title"));
         String text = title.getText();
-        // The title also holds the close button.
-        for (WebElement closeButton : title.findElements(By.className("xdialog-close"))) {
-            text = text.replace(closeButton.getText(), "");
+        String closeButton = title.findElement(By.className("xdialog-close")).getText();
+        if (text.endsWith(closeButton)) {
+            text = text.substring(0, text.length() - closeButton.length());
         }
         return text.trim();
     }
@@ -93,7 +94,6 @@ public abstract class AbstractEventModal extends BaseElement
 
     protected void waitUntilNoPendingRequest()
     {
-        getDriver().waitUntilJavascriptCondition("return (!window.jQuery || jQuery.active === 0) "
-            + "&& (!window.Ajax || Ajax.activeRequestCount === 0)");
+        CalendarElement.waitUntilNoPendingRequest();
     }
 }

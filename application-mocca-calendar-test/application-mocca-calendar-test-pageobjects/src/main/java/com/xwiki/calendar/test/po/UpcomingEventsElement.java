@@ -31,7 +31,7 @@ import org.xwiki.test.ui.po.BaseElement;
  * or in the "Upcoming Events" panel.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class UpcomingEventsElement extends BaseElement
 {
@@ -70,7 +70,6 @@ public class UpcomingEventsElement extends BaseElement
      */
     public String getPanelHeader()
     {
-        // Match the "panel" class exactly, not "panel-body".
         WebElement panel = this.container.findElement(
             By.xpath("ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' panel ')][1]"));
         return panel.findElement(By.className("xwikipaneltitle")).getText().trim();

@@ -19,7 +19,12 @@
  */
 package com.xwiki.calendar.test.po;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.openqa.selenium.By;
@@ -32,13 +37,22 @@ import org.xwiki.test.ui.po.ViewPage;
  * A page displaying a calendar, either a calendar page or a page using the calendar macro.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class CalendarPage extends ViewPage
 {
     private static final By ADD_CALENDAR_OBJECT = By.cssSelector(".add-calendar-object-container a");
 
     private static final String EVENT_FIELD_PREFIX = "MoccaCalendar.MoccaCalendarEventClass_0_";
+
+    private static final String TEMPLATE = "template";
+
+    private static final String TITLE = "title";
+
+    private static final DocumentReference UPDATE_SERVICE =
+        new DocumentReference("xwiki", List.of("MoccaCalendar", "Code"), "UpdateService");
+
+    private static final DateTimeFormatter UPDATE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
     /**
      * Opens the given page.
@@ -80,8 +94,7 @@ public class CalendarPage extends ViewPage
     }
 
     /**
-     * Creates a calendar page holding its own events, like the "Create new calendar" button does, but without using
-     * the creation form, for the tests needing a calendar without testing its creation. Opens the new calendar.
+     * Create a calendar.
      *
      * @param reference the reference of the calendar page, which must not exist
      * @param title the title of the calendar
@@ -89,15 +102,15 @@ public class CalendarPage extends ViewPage
      */
     public static CalendarPage createCalendar(EntityReference reference, String title)
     {
-        // The content and the object of the calendar template, MoccaCalendar.MoccaCalendarTemplate.
-        getUtil().createPage(reference, "{{moccacalendar filter=\"page\"/}}", title);
-        getUtil().addObject(reference, "MoccaCalendar.MoccaCalendarClass");
+        Map<String, String> parameters = new HashMap<>();
+        parameters.put(TEMPLATE, "MoccaCalendar.MoccaCalendarTemplate");
+        parameters.put(TITLE, title);
+        getUtil().gotoPage(reference, "save", parameters);
         return gotoPage(reference);
     }
 
     /**
-     * Creates an event in a calendar without using the event dialog, for the tests needing events without testing
-     * their creation. The calendars display the new event once reloaded.
+     * Create an event.
      *
      * @param calendarReference the reference of the calendar page
      * @param title the title of the event, which is also the name of its page
@@ -111,8 +124,7 @@ public class CalendarPage extends ViewPage
     }
 
     /**
-     * Creates an event in a calendar without using the event dialog, for the tests needing events without testing
-     * their creation. The calendars display the new event once reloaded.
+     * Create an event.
      *
      * @param calendarReference the reference of the calendar page
      * @param title the title of the event, which is also the name of its page
@@ -123,19 +135,40 @@ public class CalendarPage extends ViewPage
     public static void createEvent(DocumentReference calendarReference, String title, String startDate,
         String endDate, String description)
     {
-        // Like the event dialog: a child page of the calendar, saved from the event template with the form fields.
+        // Like the event dialog does.
         DocumentReference eventReference =
             new DocumentReference("WebHome", new SpaceReference(title, calendarReference.getLastSpaceReference()));
         Map<String, String> parameters = new HashMap<>();
-        parameters.put("template", "MoccaCalendar.MoccaCalendarEventTemplate");
-        parameters.put("title", title);
-        parameters.put(EVENT_FIELD_PREFIX + "title", title);
+        parameters.put(TEMPLATE, "MoccaCalendar.MoccaCalendarEventTemplate");
+        parameters.put(TITLE, title);
+        parameters.put(EVENT_FIELD_PREFIX + TITLE, title);
         parameters.put(EVENT_FIELD_PREFIX + "startDate", startDate);
         parameters.put(EVENT_FIELD_PREFIX + "endDate", endDate);
         if (description != null) {
             parameters.put(EVENT_FIELD_PREFIX + "description", description);
         }
         getUtil().gotoPage(eventReference, "save", parameters);
+    }
+
+    /**
+     * Asks the server to move an event, like dragging the event in a calendar does, but whether or not the calendar lets
+     * the current user drag it: e.g. to check that the server refuses what the calendar doesn't offer. Nothing tells
+     * whether the event was moved: check the event afterwards.
+     *
+     * @param eventReference the reference of the event page
+     * @param start the new start of the event
+     * @param end the new end of the event
+     */
+    public static void requestEventMove(DocumentReference eventReference, LocalDateTime start, LocalDateTime end)
+    {
+        String parameters = String.format("page=%s&isResize=0&delta=0&startDate=%s&endDate=%s&allDay=",
+            URLEncoder.encode(getUtil().serializeReference(eventReference), StandardCharsets.UTF_8),
+            start.format(UPDATE_DATE), end.format(UPDATE_DATE));
+        // From the browser, to use the session of the user.
+        getUtil().getDriver().executeAsyncScript("const done = arguments[arguments.length - 1];"
+            + "fetch(arguments[0], {method: 'POST', body: new URLSearchParams({form_token: arguments[1]})})"
+            + "  .then(() => done(), () => done());",
+            getUtil().getURL(UPDATE_SERVICE, "get", parameters), getUtil().getSecretToken());
     }
 
     /**

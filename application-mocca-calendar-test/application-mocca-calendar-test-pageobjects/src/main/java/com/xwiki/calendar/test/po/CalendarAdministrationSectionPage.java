@@ -30,7 +30,7 @@ import org.xwiki.administration.test.po.AdministrationSectionPage;
  * The "Calendar" section of the wiki administration, used to configure the calendar event sources.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class CalendarAdministrationSectionPage extends AdministrationSectionPage
 {

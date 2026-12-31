@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.openqa.selenium.By;
-import org.openqa.selenium.Rectangle;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.interactions.Actions;
 import org.openqa.selenium.remote.FileDetector;
@@ -38,7 +37,7 @@ import org.xwiki.test.ui.po.BaseElement;
  * Represents a calendar displayed by the {@code moccacalendar} macro.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class CalendarElement extends BaseElement
 {
@@ -152,16 +151,26 @@ public class CalendarElement extends BaseElement
      */
     CalendarElement waitUntilReady()
     {
+        getDriver().waitUntilElementIsVisible(By.cssSelector(getContainerSelector() + " .fc-view"));
         // The agenda view shows a loading image until its events are displayed.
-        getDriver().waitUntilJavascriptCondition("return !!document.querySelector('#' + arguments[0] + ' .fc-view') "
-            + "&& !!window.jQuery && jQuery.active === 0 && (!window.Ajax || Ajax.activeRequestCount === 0) "
-            + "&& !document.querySelector('#' + arguments[0] + ' .fc-timeline-box > img[src*=\"ajax-loader\"]')",
-            this.calendarId);
-        // FullCalendar renders the fetched events in promise callbacks, which jQuery runs asynchronously (with
-        // setTimeout) once the requests are done: let the pending callbacks run before reading the calendar.
+        getDriver().waitUntilElementDisappears(By.cssSelector(getContainerSelector() + " .fc-timeline-box > img"));
+        // The other views show nothing while loading, like a view without events, so there is no element to wait for:
+        // wait for the requests instead.
+        waitUntilNoPendingRequest();
+        // The events are rendered asynchronously, after the requests.
         getDriver().executeAsyncScript("const done = arguments[arguments.length - 1];"
             + "setTimeout(() => setTimeout(done, 0), 0);");
         return this;
+    }
+
+    /**
+     * Waits until the page has no pending request, e.g. until the calendar received its events or until an event is
+     * saved.
+     */
+    static void waitUntilNoPendingRequest()
+    {
+        getUtil().getDriver().waitUntilJavascriptCondition("return (!window.jQuery || jQuery.active === 0) "
+            + "&& (!window.Ajax || Ajax.activeRequestCount === 0)");
     }
 
     /**
@@ -252,6 +261,7 @@ public class CalendarElement extends BaseElement
     public CalendarElement clickToday()
     {
         WebElement today = getContainer().findElement(By.className("fc-today-button"));
+        // The button is disabled when the period containing today is already displayed.
         if (today.isEnabled()) {
             today.click();
         }
@@ -266,12 +276,11 @@ public class CalendarElement extends BaseElement
      */
     public CalendarElement showToday(View view)
     {
-        // The agenda view always lists the events from the current time: use its "today" button.
+        // The agenda view always starts from the current time.
         if (view == View.AGENDA) {
             return switchToView(view).clickToday();
         }
-        // The other views show the reference day of the tests, which stays the same even if the tests run past
-        // midnight, unlike the "today" button.
+        // Not the "today" button, which changes day if the tests run past midnight.
         return showDate(EventDates.date(0), view);
     }
 
@@ -327,15 +336,12 @@ public class CalendarElement extends BaseElement
      */
     public EventEditModal selectTimeRange(LocalDate day, String startTime, String lastSlotTime)
     {
+        // A slot is a row crossing all the days: move horizontally from its center to the column of the day.
         WebElement firstSlot = scrollToSlot(startTime);
-        WebElement dayColumn = getContainer().findElement(By.cssSelector(
-            ".fc-time-grid .fc-bg td.fc-day[data-date='" + day + "']"));
-        // From the middle of the first slot, in the column of the day, to the middle of the last slot. The mouse is
-        // positioned relative to the center of the visible part of an element: use the row of the first slot, which is
-        // fully displayed, rather than the column of the day, which is taller than the scrollable area of the hours.
-        int offsetFromSlotCenter = getCenterX(dayColumn) - getCenterX(firstSlot);
-        int distance = getSlotTop(lastSlotTime) - getSlotTop(startTime);
-        drag(getDriver().createActions().moveToElement(firstSlot, offsetFromSlotCenter, 0), distance);
+        WebElement lastSlot = getSlot(lastSlotTime);
+        int toDayColumn = getCenterX(getDayCell(day)) - getCenterX(firstSlot);
+        getDriver().createActions().moveToElement(firstSlot, toDayColumn, 0).clickAndHold().pause(DRAG_PAUSE)
+            .moveToElement(lastSlot, toDayColumn, 0).pause(DRAG_PAUSE).release().perform();
         return new EventEditModal(this);
     }
 
@@ -446,23 +452,9 @@ public class CalendarElement extends BaseElement
      */
     public List<LocalDate> getEventDays(String title)
     {
-        // The day of an event is the day cell it is displayed in. The days are drawn in a background layer, below the
-        // layer of the events, so find the cell under the start of the event.
-        List<WebElement> dayCells = getDriver().findElementsWithoutWaiting(getContainer(), DAY_CELL);
-        List<Rectangle> dayRectangles = dayCells.stream().map(WebElement::getRect).collect(Collectors.toList());
         // An event spanning several weeks is displayed in several parts: keep the part of its start.
         return getEvents(title).stream().filter(event -> event.getAttribute(CLASS_ATTRIBUTE).contains("fc-start"))
-            .map(event -> {
-                Rectangle eventRectangle = event.getRect();
-                int x = eventRectangle.getX() + 1;
-                int y = eventRectangle.getY() + eventRectangle.getHeight() / 2;
-                for (int i = 0; i < dayRectangles.size(); i++) {
-                    if (contains(dayRectangles.get(i), x, y)) {
-                        return LocalDate.parse(dayCells.get(i).getAttribute("data-date"));
-                    }
-                }
-                throw new IllegalStateException(String.format("No day displayed under the event [%s]", title));
-            }).sorted().collect(Collectors.toList());
+            .map(this::getEventDay).sorted().collect(Collectors.toList());
     }
 
     /**
@@ -484,7 +476,6 @@ public class CalendarElement extends BaseElement
      */
     public CalendarElement importICalFile(File file)
     {
-        // The import dialog and button are numbered like the calendar.
         String modalId = "import-calendar-file-" + this.calendarId.substring("calendar".length());
         getDriver().findElement(By.cssSelector("button[data-target='#" + modalId + "']")).click();
         WebElement modal = getDriver().findElement(By.id(modalId));
@@ -499,7 +490,6 @@ public class CalendarElement extends BaseElement
             getDriver().setFileDetector(fileDetector);
         }
         modal.findElement(By.className("import-calendar-file-button")).click();
-        // The import is done by a job, which refreshes the calendar once finished.
         waitForNotificationSuccessMessage("Calendar successfully imported!");
         modal.findElement(By.cssSelector(".modal-footer .btn-default")).click();
         getDriver().waitUntilCondition(driver -> !modal.isDisplayed());
@@ -539,7 +529,7 @@ public class CalendarElement extends BaseElement
      */
     public String dragEventToDayRefused(String title, LocalDate day)
     {
-        // Read the error displayed for this move, not an older one that would still be displayed.
+        // Ignore the older errors that are still displayed.
         List<WebElement> previousErrors = getDriver().findElementsWithoutWaiting(ERROR_NOTIFICATION);
         dropEventOnDay(title, day);
         String message = getDriver().waitUntilCondition(driver -> getDriver()
@@ -560,11 +550,9 @@ public class CalendarElement extends BaseElement
      */
     public CalendarElement dragEventToTime(String title, String startTime)
     {
-        // The hours are displayed in a scrollable area: show the target before moving the mouse.
         scrollToSlot(startTime);
         WebElement event = getEvent(title);
-        // The event is moved by the time between the slot it is grabbed in and the slot it is dropped in: grab it
-        // inside its first slot, i.e. just below its top.
+        // Grab the event inside its first slot, just below its top: it's moved by the distance between the slots.
         int grabOffset = DRAG_START_DISTANCE - event.getRect().getHeight() / 2;
         drag(getDriver().createActions().moveToElement(event, 0, grabOffset),
             getSlotTop(startTime) - getSlotTop(getEventHours(title)[0]));
@@ -581,14 +569,11 @@ public class CalendarElement extends BaseElement
      */
     public CalendarElement resizeEventTo(String title, String endTime)
     {
-        // The hours are displayed in a scrollable area: show the target before moving the mouse.
         scrollToSlot(endTime);
         WebElement event = getEvent(title);
         // The resize handle is displayed only while the mouse is over the event.
         getDriver().createActions().moveToElement(event).perform();
         WebElement resizer = event.findElement(By.className("fc-end-resizer"));
-        // The end is moved by the time between the slot the handle is grabbed in (the last slot of the event) and
-        // the slot it is dropped in.
         drag(getDriver().createActions().moveToElement(resizer),
             getSlotTop(endTime) - getSlotTop(getEventHours(title)[1]));
         return waitUntilReady();
@@ -620,10 +605,6 @@ public class CalendarElement extends BaseElement
         return new EventViewModal(this);
     }
 
-    /**
-     * @param cssValue a CSS color, as returned by {@link WebElement#getCssValue(String)}
-     * @return the color in the lower case {@code #rrggbb} format
-     */
     private static String toHex(String cssValue)
     {
         return Color.fromString(cssValue).asHex();
@@ -644,15 +625,24 @@ public class CalendarElement extends BaseElement
         return getContainer().findElement(By.cssSelector(".fc-bg td.fc-day[data-date='" + day + "']"));
     }
 
-    private static boolean contains(Rectangle rectangle, int x, int y)
+    private String getContainerSelector()
     {
-        return x >= rectangle.getX() && x < rectangle.getX() + rectangle.getWidth() && y >= rectangle.getY()
-            && y < rectangle.getY() + rectangle.getHeight();
+        return "#" + this.calendarId;
+    }
+
+    private LocalDate getEventDay(WebElement event)
+    {
+        // The event elements don't hold their date: use the day cell under the start of the event.
+        WebElement week = event.findElement(By.xpath("ancestor::div[contains(@class, 'fc-week')]"));
+        int start = event.getRect().getX() + 1;
+        return getDriver().findElementsWithoutWaiting(week, DAY_CELL).stream()
+            .filter(day -> start >= day.getRect().getX() && start < day.getRect().getX() + day.getRect().getWidth())
+            .map(day -> LocalDate.parse(day.getAttribute("data-date"))).findFirst()
+            .orElseThrow(() -> new IllegalStateException("No day displayed under the event"));
     }
 
     private void dropEventOnDay(String title, LocalDate day)
     {
-        // The event is moved by the number of days between the day it is grabbed on and the day it is dropped on.
         Actions actions = getDriver().createActions().moveToElement(getEvent(title)).clickAndHold();
         // FullCalendar starts dragging only after the mouse moved.
         actions.moveByOffset(0, DRAG_START_DISTANCE).pause(DRAG_PAUSE).moveToElement(getDayCell(day))
@@ -668,7 +658,6 @@ public class CalendarElement extends BaseElement
 
     private String[] getEventHours(String title)
     {
-        // The week and day views display the start and end times, e.g. "10:00 - 11:00".
         return getEventTime(title).split(" - ");
     }
 
@@ -691,8 +680,6 @@ public class CalendarElement extends BaseElement
 
     private List<WebElement> getEvents(String title)
     {
-        // The calendar is ready (see waitUntilReady), so its events are displayed: don't wait for an event when the
-        // displayed period has none.
         return getDriver().findElementsWithoutWaiting(getContainer(), By.cssSelector("a.fc-event")).stream()
             .filter(event -> title.equals(event.findElement(EVENT_TITLE).getAttribute(TEXT_CONTENT).trim()))
             .collect(Collectors.toList());

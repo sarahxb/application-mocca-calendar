@@ -26,7 +26,7 @@ import org.openqa.selenium.WebElement;
  * The dialog showing an event, opened when clicking on an event in the calendar.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class EventViewModal extends AbstractEventModal
 {

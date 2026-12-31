@@ -26,7 +26,7 @@ import org.xwiki.test.ui.po.BaseModal;
  * The dialog asking for the confirmation of an event deletion.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class DeleteEventModal extends BaseModal
 {
@@ -35,9 +35,9 @@ public class DeleteEventModal extends BaseModal
     private final CalendarElement calendar;
 
     /**
-     * The modal is not expected to be open yet.
+     * Constructor.
      *
-     * @param calendar the calendar the deleted event is displayed in, refreshed after the deletion
+     * @param calendar the event's calendar
      */
     DeleteEventModal(CalendarElement calendar)
     {
@@ -46,7 +46,7 @@ public class DeleteEventModal extends BaseModal
     }
 
     /**
-     * Waits until the dialog is open.
+     * Wait until the dialog is open.
      *
      * @return this dialog
      */

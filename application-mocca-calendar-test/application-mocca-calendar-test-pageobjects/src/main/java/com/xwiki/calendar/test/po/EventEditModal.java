@@ -28,13 +28,15 @@ import org.openqa.selenium.By;
 import org.openqa.selenium.Keys;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.support.ui.Select;
+import org.xwiki.ckeditor.test.po.CKEditor;
+import org.xwiki.ckeditor.test.po.RichTextAreaElement;
 import org.xwiki.model.reference.DocumentReference;
 
 /**
  * The dialog used to create or edit a calendar event.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class EventEditModal extends AbstractEventModal
 {
@@ -182,23 +184,25 @@ public class EventEditModal extends AbstractEventModal
     }
 
     /**
-     * @param description the event description
+     * Types the description in the WYSIWYG editor, in place of the current one.
+     *
+     * @param description the event description, as plain text
      * @return this dialog
      */
     public EventEditModal setDescription(String description)
     {
-        WebElement descriptionInput = getField("description");
-        descriptionInput.clear();
+        RichTextAreaElement descriptionInput = getDescriptionTextArea();
+        descriptionInput.sendKeys(Keys.chord(Keys.CONTROL, "a"), Keys.DELETE);
         descriptionInput.sendKeys(description);
         return this;
     }
 
     /**
-     * @return the event description
+     * @return the text of the event description, as displayed in the WYSIWYG editor
      */
     public String getDescription()
     {
-        return getField("description").getAttribute("value");
+        return getDescriptionTextArea().getText().trim();
     }
 
     /**
@@ -332,7 +336,7 @@ public class EventEditModal extends AbstractEventModal
             WebElement checkbox = getDialog().findElement(By.cssSelector(
                 "#recurrentDays input[name='" + RECURRENCY_PREFIX + "days'][value='" + number + "']"));
             if (checkbox.isSelected() != days.contains(day)) {
-                // The checkbox is covered by its label, which displays the name of the day: click the label.
+                // The checkbox is covered by its label.
                 checkbox.findElement(By.xpath("./ancestor::label[1]")).click();
             }
         }
@@ -388,7 +392,7 @@ public class EventEditModal extends AbstractEventModal
     }
 
     /**
-     * Chooses the calendar of the event by its page, since several calendars can have the same title.
+     * Select the event's calendar.
      *
      * @param calendarReference the reference of the page of the calendar of the event
      * @return this dialog
@@ -480,6 +484,12 @@ public class EventEditModal extends AbstractEventModal
         return getDialog().findElement(By.id(EVENT_PREFIX + eventProperty));
     }
 
+    private RichTextAreaElement getDescriptionTextArea()
+    {
+        // The editor is named after the text area it replaces.
+        return new CKEditor(getField("description").getAttribute("id")).waitToLoad().getRichTextArea();
+    }
+
     private Select getFrequencySelect()
     {
         return new Select(getDialog().findElement(By.id(RECURRENCY_PREFIX + "frequency")));
@@ -495,19 +505,15 @@ public class EventEditModal extends AbstractEventModal
         if (checkbox.isSelected() != checked) {
             checkbox.click();
         }
-        // Changing the "all day" flag might check the date format on the server.
         waitUntilNoPendingRequest();
     }
 
     private void setDate(WebElement dateInput, String value)
     {
-        // The date picker fills an empty field with the current date as soon as it gets the focus, and rejects the
-        // typed value if it is appended to that date. So focus the field first, then select what the picker put there
-        // and type over it.
+        // On focus, the date picker fills an empty field with the current date: select it, to type over it.
         dateInput.click();
         dateInput.sendKeys(Keys.chord(Keys.CONTROL, "a"));
-        // Leave the field with TAB (Escape would close the dialog) in order to close the date picker and to trigger
-        // the date check done on change.
+        // TAB closes the date picker and triggers the date check.
         dateInput.sendKeys(value, Keys.TAB);
         waitUntilNoPendingRequest();
     }

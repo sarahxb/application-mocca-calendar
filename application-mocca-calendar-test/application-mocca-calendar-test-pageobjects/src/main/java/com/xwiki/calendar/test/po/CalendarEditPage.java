@@ -30,7 +30,7 @@ import org.xwiki.test.ui.po.ViewPage;
  * events of an external calendar. Some fields exist only for one kind of calendar.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class CalendarEditPage extends InlinePage
 {
@@ -123,13 +123,8 @@ public class CalendarEditPage extends InlinePage
         return (T) new CalendarPage();
     }
 
-    /**
-     * @param property the name of a property of the calendar, the same for both kinds of calendar
-     * @return the field of the property
-     */
     private WebElement getField(String property)
     {
-        // The fields are named after the object holding the calendar properties, which depends on the calendar kind.
         boolean subscribed = getDriver().hasElementWithoutWaiting(By.id(SUBSCRIBED_CALENDAR_FIELD_PREFIX + ICAL));
         String prefix = subscribed ? SUBSCRIBED_CALENDAR_FIELD_PREFIX : CALENDAR_FIELD_PREFIX;
         return getDriver().findElement(By.id(prefix + property));

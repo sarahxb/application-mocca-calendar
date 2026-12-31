@@ -21,6 +21,8 @@ package com.xwiki.calendar.test.po;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -32,10 +34,11 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Builds an iCalendar ({@code .ics}) file, e.g. to import its events in a calendar.
+ * Builds an iCalendar ({@code .ics}) file, e.g. to import its events in a calendar. The file and its events are
+ * filled from the {@code calendar.ics} and {@code event.ics} templates found next to this class.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class ICalFile
 {
@@ -44,6 +47,10 @@ public class ICalFile
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'");
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.BASIC_ISO_DATE;
+
+    private static final String CALENDAR_TEMPLATE = readTemplate("calendar.ics");
+
+    private static final String EVENT_TEMPLATE = readTemplate("event.ics");
 
     private final StringBuilder events = new StringBuilder();
 
@@ -100,8 +107,7 @@ public class ICalFile
     @Override
     public String toString()
     {
-        return "BEGIN:VCALENDAR" + CRLF + "VERSION:2.0" + CRLF + "PRODID:-//XWiki//Calendar Application tests//EN"
-            + CRLF + this.events + "END:VCALENDAR" + CRLF;
+        return CALENDAR_TEMPLATE.replace("{events}", this.events);
     }
 
     /**
@@ -138,19 +144,30 @@ public class ICalFile
     private ICalFile addEvent(String title, String description, String start, String end, String recurrenceRule)
     {
         this.eventCount++;
-        this.events.append("BEGIN:VEVENT").append(CRLF)
-            .append("UID:event-").append(this.eventCount).append("@calendar.test").append(CRLF)
-            .append("DTSTAMP:").append(LocalDateTime.now(ZoneOffset.UTC).format(DATE_TIME)).append(CRLF)
-            .append(start).append(CRLF)
-            .append(end).append(CRLF)
-            .append("SUMMARY:").append(title).append(CRLF);
+        StringBuilder properties = new StringBuilder();
         if (recurrenceRule != null) {
-            this.events.append("RRULE:").append(recurrenceRule).append(CRLF);
+            properties.append("RRULE:").append(recurrenceRule).append(CRLF);
         }
         if (description != null) {
-            this.events.append("DESCRIPTION:").append(description).append(CRLF);
+            properties.append("DESCRIPTION:").append(description).append(CRLF);
         }
-        this.events.append("END:VEVENT").append(CRLF);
+        this.events.append(EVENT_TEMPLATE
+            .replace("{number}", String.valueOf(this.eventCount))
+            .replace("{timestamp}", LocalDateTime.now(ZoneOffset.UTC).format(DATE_TIME))
+            .replace("{start}", start)
+            .replace("{end}", end)
+            .replace("{properties}", properties)
+            .replace("{title}", title));
         return this;
+    }
+
+    private static String readTemplate(String name)
+    {
+        try (InputStream template = ICalFile.class.getResourceAsStream(name)) {
+            return new String(template.readAllBytes(), StandardCharsets.UTF_8).replace(CRLF, "\n").replace("\n",
+                CRLF);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

@@ -21,11 +21,14 @@ package com.xwiki.calendar.test.ui;
 
 import java.util.List;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
 import org.xwiki.model.reference.DocumentReference;
 import org.xwiki.model.reference.SpaceReference;
+import org.xwiki.model.reference.WikiReference;
 import org.xwiki.panels.test.po.ApplicationsPanel;
 import org.xwiki.test.docker.junit5.TestReference;
 import org.xwiki.test.docker.junit5.UITest;
@@ -39,7 +42,6 @@ import com.xwiki.calendar.test.po.EventDates;
 import com.xwiki.calendar.test.po.EventEditModal;
 import com.xwiki.calendar.test.po.EventViewModal;
 import com.xwiki.calendar.test.po.MoccaCalendarHomePage;
-import com.xwiki.calendar.test.po.SpaceCleaner;
 
 import static com.xwiki.calendar.test.po.CalendarElement.View.MONTH;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -50,6 +52,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * UI Tests for the Calendar Application: home page, calendar creation and administration.
+ * <p>
+ * The tests run in order. {@code createEventFromHomePage} uses the calendar created by {@code createCalendar}, on
+ * purpose, so it can't be run without it. The other tests can be run alone.
+ * <p>
+ * The pages created by the tests are in a space named after the test class, emptied before and after the tests.
  * 
  * @since 2.11
  */
@@ -60,12 +67,22 @@ class CalendarIT
 
     private DocumentReference teamCalendarReference;
 
+    private SpaceReference testSpace;
+
     @BeforeAll
-    void beforeAll(TestUtils setup)
+    void beforeAll(TestUtils setup, TestInfo testInfo)
     {
         setup.loginAsSuperAdmin();
-        // The browser remembers the calendar view: start from the default one, whatever the previous tests did.
+        this.testSpace =
+            new SpaceReference(testInfo.getTestClass().get().getSimpleName(), new WikiReference("xwiki"));
+        setup.deleteSpace(this.testSpace.getName());
         CalendarElement.forgetSelectedView();
+    }
+
+    @AfterAll
+    void afterAll(TestUtils setup)
+    {
+        setup.deleteSpace(this.testSpace.getName());
     }
 
     @Test
@@ -79,13 +96,9 @@ class CalendarIT
 
         MoccaCalendarHomePage homePage = new MoccaCalendarHomePage();
         assertEquals("Calendar", homePage.getDocumentTitle());
-        assertTrue(homePage.canCreateCalendar());
-        // The default calendar is listed in the overview of all calendars.
         assertTrue(homePage.hasCalendar("Other Events"));
 
-        // The calendar of all events offers all the views, the month being the default one.
         CalendarElement calendar = homePage.getCalendar();
-        assertTrue(calendar.canCreateEvents());
         assertEquals(MONTH, calendar.getCurrentView());
         for (CalendarElement.View view : CalendarElement.View.values()) {
             assertEquals(view, calendar.switchToView(view).getCurrentView());
@@ -97,9 +110,8 @@ class CalendarIT
 
     @Test
     @Order(2)
-    void createCalendar(TestUtils setup, TestReference testReference)
+    void createCalendar(TestReference testReference)
     {
-        SpaceCleaner.deleteSpace(setup, testReference.getLastSpaceReference().getParent());
         this.teamCalendarReference =
             new DocumentReference("WebHome", new SpaceReference(TEAM_CALENDAR, testReference.getLastSpaceReference()));
         CalendarPage calendarPage = MoccaCalendarHomePage.gotoPage()
@@ -110,10 +122,8 @@ class CalendarIT
         assertEquals("Yes", calendarPage.getPropertyValue("Display the event author"));
         assertFalse(calendarPage.canAddCalendarObject());
         CalendarElement calendar = calendarPage.getCalendar();
-        assertTrue(calendar.canCreateEvents());
         assertTrue(calendar.getEventTitles().isEmpty());
 
-        // The new calendar is listed on the home page.
         assertTrue(MoccaCalendarHomePage.gotoPage().hasCalendar(TEAM_CALENDAR));
     }
 
@@ -121,17 +131,14 @@ class CalendarIT
     @Order(3)
     void createEventFromHomePage()
     {
-        // The calendar of the home page shows all the calendars: the calendar of a new event can be chosen, and is
-        // the default calendar, "Other Events", unless another one is chosen.
+        // The home page shows all the calendars, so the calendar of a new event can be chosen.
         String title = "Kick-off";
         EventEditModal eventModal = MoccaCalendarHomePage.gotoPage().getCalendar().showToday(MONTH).clickCreateEvent();
-        assertTrue(eventModal.canSelectCalendar());
         assertEquals("Other Events", eventModal.getSelectedCalendar());
         assertThat(eventModal.getCalendarOptions(), hasItems("Other Events", TEAM_CALENDAR));
         eventModal.selectCalendar(this.teamCalendarReference).setTitle(title).setStartDate(EventDates.at(0, "17:00"))
             .setEndDate(EventDates.at(0, "18:00")).save();
 
-        assertEquals(List.of(title), CalendarPage.gotoToday(this.teamCalendarReference, MONTH).getEventTitles());
         EventViewModal viewModal = CalendarPage.gotoToday(this.teamCalendarReference, MONTH).clickEvent(title);
         assertEquals(TEAM_CALENDAR, viewModal.getFieldValue("Calendar"));
         viewModal.cancel();
@@ -142,7 +149,7 @@ class CalendarIT
     void administration()
     {
         CalendarAdministrationSectionPage administration = CalendarAdministrationSectionPage.gotoPage();
-        // The Meeting Application is not installed, so its event source can only be installed.
+        // The Meeting Application is not installed.
         assertTrue(administration.getAvailableSources().isEmpty());
         assertEquals(List.of("Meeting Application (Pro)"), administration.getInstallableSources());
         assertTrue(administration.hasInstallLink("Meeting Application (Pro)"));

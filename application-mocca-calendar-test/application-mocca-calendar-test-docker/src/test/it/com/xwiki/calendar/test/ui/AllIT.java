@@ -34,7 +34,10 @@ import org.xwiki.test.docker.junit5.UITest;
     "org.xwiki.platform:xwiki-platform-mailsender:15.10",
     "org.xwiki.platform:xwiki-platform-jodatime:15.10",
     "org.xwiki.platform:xwiki-platform-mail-send-default:15.10",
-    "org.xwiki.platform:xwiki-platform-legacy-rendering-macro-include:15.10" }, resolveExtraJARs = true,
+    "org.xwiki.platform:xwiki-platform-legacy-rendering-macro-include:15.10",
+    "org.xwiki.platform:xwiki-platform-wiki-creationjob:15.10",
+    "org.xwiki.platform:xwiki-platform-wiki-template-default:15.10",
+    "org.xwiki.platform:xwiki-platform-wiki-user-default:15.10" }, resolveExtraJARs = true,
     properties = { "xwikiCfgPlugins=com.xpn.xwiki.plugin.jodatime.JodaTimePlugin,"
         + "com.xpn.xwiki.plugin.mailsender.MailSenderPlugin",
     "xwikiPropertiesAdditionalProperties=test.prchecker.excludePattern=.*:MoccaCalendar\\.MoccaCalendarEventSheet" })

@@ -48,5 +48,11 @@
       <artifactId>xwiki-platform-administration-test-pageobjects</artifactId>
       <version>${platform.version}</version>
     </dependency>
+    <!-- The description of the events is edited with CKEditor. -->
+    <dependency>
+      <groupId>org.xwiki.platform</groupId>
+      <artifactId>xwiki-platform-ckeditor-test-pageobjects</artifactId>
+      <version>${platform.version}</version>
+    </dependency>
   </dependencies>
 </project>

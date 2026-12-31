@@ -30,7 +30,7 @@ import org.xwiki.test.ui.po.ViewPage;
  * The page of a calendar event.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class EventPage extends ViewPage
 {
@@ -54,8 +54,7 @@ public class EventPage extends ViewPage
 
     static By getFieldValueLocator(String label)
     {
-        // The skin displays the labels in upper case, so their case in the HTML is not what the user sees, and it
-        // differs between the labels (e.g. the "description" label of the events of a subscribed calendar).
+        // The case of the labels in the HTML varies, but the skin displays them all in upper case.
         return By.xpath(String.format(
             ".//dt[translate(normalize-space(.), '%s', '%s') = '%s']/following-sibling::dd[1]", UPPER_CASE, LOWER_CASE,
             label.toLowerCase(Locale.ROOT)));

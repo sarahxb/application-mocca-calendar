@@ -34,7 +34,7 @@ import java.time.format.DateTimeFormatter;
  * so can the times of the {@code .ics} files built by {@link ICalFile}, which are in UTC.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public final class EventDates
 {

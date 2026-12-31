@@ -69,13 +69,12 @@
       <scope>runtime</scope>
       <version>${platform.version}</version>
     </dependency>
-    <!-- The calendar class displays its title and content with AppWithinMinutes, which the test WAR doesn't bundle. -->
+    <!-- Used by CKEditor, which edits the description of the events, to list the macros. -->
     <dependency>
       <groupId>org.xwiki.platform</groupId>
-      <artifactId>xwiki-platform-appwithinminutes-ui</artifactId>
-      <type>xar</type>
-      <scope>runtime</scope>
+      <artifactId>xwiki-platform-extension-index</artifactId>
       <version>${platform.version}</version>
+      <scope>runtime</scope>
     </dependency>
     <!-- Test dependencies -->
     <dependency>

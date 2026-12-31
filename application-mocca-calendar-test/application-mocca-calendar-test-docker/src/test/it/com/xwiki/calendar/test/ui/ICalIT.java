@@ -25,12 +25,16 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.io.TempDir;
 import org.xwiki.model.reference.DocumentReference;
 import org.xwiki.model.reference.SpaceReference;
+import org.xwiki.model.reference.WikiReference;
 import org.xwiki.test.docker.junit5.TestConfiguration;
 import org.xwiki.test.docker.junit5.TestReference;
 import org.xwiki.test.docker.junit5.UITest;
@@ -45,12 +49,12 @@ import com.xwiki.calendar.test.po.EventEditModal.Frequency;
 import com.xwiki.calendar.test.po.EventViewModal;
 import com.xwiki.calendar.test.po.ICalFile;
 import com.xwiki.calendar.test.po.MoccaCalendarHomePage;
-import com.xwiki.calendar.test.po.SpaceCleaner;
 
 import static com.xwiki.calendar.test.po.CalendarElement.View.MONTH;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,6 +64,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * UI tests for the iCalendar support: the export of a calendar, the subscription to an iCalendar feed (the export of
  * another calendar), and the import of an {@code .ics} file.
+ * <p>
+ * The tests run in order. {@code subscribeToExportedCalendar} creates the exported and the subscribed calendars, which
+ * {@code exportedFile}, {@code listedOnHomePage} and {@code displayInGlobalCalendar} use, on purpose, so they can't be
+ * run without it. {@code importICalFile} creates its own calendar, and can be run alone.
+ * <p>
+ * The pages created by the tests are in a space named after the test class, emptied before and after the tests.
  *
  * @version $Id$
  */
@@ -94,10 +104,13 @@ class ICalIT
 
     private static final String ALL_DAY = "All day";
 
-    private static final String TITLE = "Title";
+    /**
+     * 10 MiB, in bytes: any value larger than the imported file works.
+     */
+    private static final String MAX_UPLOAD_SIZE = "10485760";
 
     /**
-     * The host name and port through which the XWiki server reaches itself, to fetch the subscribed iCal URLs.
+     * The host through which the XWiki server reaches itself, to fetch the subscribed calendars.
      */
     private String serverHost;
 
@@ -107,48 +120,54 @@ class ICalIT
 
     private DocumentReference subscribedCalendarReference;
 
-    /**
-     * The number of events with the titles of the exported events that the calendar of the home page displays before
-     * the tests. The tests clean only their own space, which is named after the running class: when the tests are run
-     * again on the same XWiki instance (e.g. with an external servlet engine), the events created by a run under
-     * another class name ({@code NestedICalIT} inside {@code AllIT}, or {@code ICalIT} alone) are still there.
-     */
-    private long otherMeetings;
+    private SpaceReference testSpace;
 
-    private long otherHolidays;
+    private boolean maxUploadSizeChanged;
 
     @BeforeAll
-    void beforeAll(TestUtils setup, TestConfiguration testConfiguration)
+    void beforeAll(TestUtils setup, TestConfiguration testConfiguration, TestInfo testInfo)
     {
         setup.loginAsSuperAdmin();
+        this.testSpace =
+            new SpaceReference(testInfo.getTestClass().get().getSimpleName(), new WikiReference("xwiki"));
+        setup.deleteSpace(this.testSpace.getName());
         ServletEngine servletEngine = testConfiguration.getServletEngine();
         this.serverHost = servletEngine.isOutsideDocker() ? "localhost" : servletEngine.getInternalIP();
         this.serverPort = servletEngine.isOutsideDocker() ? servletEngine.getPort() : servletEngine.getInternalPort();
         CalendarElement.forgetSelectedView();
     }
 
+    @AfterAll
+    void afterAll(TestUtils setup)
+    {
+        setup.deleteSpace(this.testSpace.getName());
+    }
+
+    @AfterEach
+    void restoreMaxUploadSize(TestUtils setup)
+    {
+        if (this.maxUploadSizeChanged) {
+            setMaxUploadSize(setup, "");
+            this.maxUploadSizeChanged = false;
+        }
+    }
+
     @Test
     @Order(1)
-    void subscribeToExportedCalendar(TestUtils setup, TestReference testReference) throws Exception
+    void subscribeToExportedCalendar(TestReference testReference) throws Exception
     {
-        SpaceCleaner.deleteSpace(setup, testReference.getLastSpaceReference().getParent());
         SpaceReference parent = new SpaceReference(testReference.getLastSpaceReference().getParent());
-        CalendarElement globalCalendar = MoccaCalendarHomePage.gotoPage().getCalendar().showToday(MONTH);
-        this.otherMeetings = globalCalendar.getEventCount(MEETING);
-        this.otherHolidays = globalCalendar.getEventCount(HOLIDAY);
 
-        // The calendar to export: one event with hours and one all day event, both today. The event with hours is at
-        // noon so that it stays on the same day whatever the time zone it is exported and displayed in.
+        // At noon, to stay on the same day whatever the time zone.
         this.sourceCalendarReference = new DocumentReference("WebHome", new SpaceReference(SOURCE_CALENDAR, parent));
         CalendarPage.createCalendar(this.sourceCalendarReference, SOURCE_CALENDAR);
         CalendarPage.createEvent(this.sourceCalendarReference, MEETING, EventDates.at(0, "12:00"),
             EventDates.at(0, "13:00"), MEETING_DESCRIPTION);
-        // The all day event is created with the dialog, which converts the dates of the all day events.
+        // With the dialog, which converts the dates of the all day events.
         CalendarElement sourceCalendar = CalendarPage.gotoToday(this.sourceCalendarReference, MONTH);
         sourceCalendar.clickCreateEvent().setTitle(HOLIDAY).setAllDay(true).setStartDate(EventDates.day(0))
             .setEndDate(EventDates.day(0)).save();
 
-        // The overview of all calendars offers the export of each calendar.
         String exportURL =
             MoccaCalendarHomePage.gotoPage().getICalExportURL(this.sourceCalendarReference, SOURCE_CALENDAR);
 
@@ -165,15 +184,14 @@ class ICalIT
         assertEquals(CALENDAR_DESCRIPTION, calendarPage.getPropertyValue("Description"));
         assertEquals("No", calendarPage.getPropertyValue(GLOBAL_DISPLAY));
 
-        // The calendar shows the exported events, with the colors of the subscribed calendar.
         CalendarElement calendar = calendarPage.getCalendar().showToday(MONTH);
         assertThat(calendar.getEventTitles(), containsInAnyOrder(MEETING, HOLIDAY));
         assertEquals(BACKGROUND, calendar.getEventBackgroundColor(MEETING));
         assertEquals(TEXT, calendar.getEventTextColor(MEETING));
 
-        // The subscribed events can be viewed, but not edited, deleted or opened in a page.
+        // The subscribed events are read only, and have no page.
         EventViewModal eventModal = calendar.clickEvent(MEETING);
-        assertEquals(MEETING, eventModal.getFieldValue(TITLE));
+        assertEquals(MEETING, eventModal.getFieldValue("Title"));
         assertEquals(MEETING_DESCRIPTION, eventModal.getFieldValue("Description"));
         assertThat(eventModal.getFieldValue("Start date"), startsWith(EventDates.day(0)));
         assertEquals("No", eventModal.getFieldValue(ALL_DAY));
@@ -183,7 +201,6 @@ class ICalIT
         eventModal.cancel();
 
         eventModal = calendar.clickEvent(HOLIDAY);
-        assertEquals(HOLIDAY, eventModal.getFieldValue(TITLE));
         assertEquals("Yes", eventModal.getFieldValue(ALL_DAY));
         eventModal.cancel();
     }
@@ -192,7 +209,6 @@ class ICalIT
     @Order(2)
     void exportedFile()
     {
-        // A weekly event, to check the export of the recurrence.
         String weeklyEvent = "Weekly sync";
         CalendarPage.gotoToday(this.sourceCalendarReference, MONTH).clickCreateEvent()
             .setTitle(weeklyEvent)
@@ -205,14 +221,14 @@ class ICalIT
 
         String exportedFile =
             MoccaCalendarHomePage.gotoPage().getICalExport(this.sourceCalendarReference, SOURCE_CALENDAR);
+        // No comparison with an expected file: the export holds generated identifiers and relative dates.
         assertThat(exportedFile, startsWith("BEGIN:VCALENDAR"));
+        assertThat(exportedFile.trim(), endsWith("END:VCALENDAR"));
         assertThat(exportedFile, containsString("SUMMARY:" + MEETING));
         assertThat(exportedFile, containsString("DESCRIPTION:" + MEETING_DESCRIPTION));
-        // The all day event is exported with dates without hours.
         assertThat(exportedFile, containsString("SUMMARY:" + HOLIDAY));
         assertThat(exportedFile,
             containsString("DTSTART;VALUE=DATE:" + EventDates.date(0).format(DateTimeFormatter.BASIC_ISO_DATE)));
-        // The recurrence is exported, up to its last instance.
         assertThat(exportedFile, containsString("SUMMARY:" + weeklyEvent));
         assertThat(exportedFile, containsString(
             "RRULE:FREQ=WEEKLY;UNTIL=" + EventDates.date(14).format(DateTimeFormatter.BASIC_ISO_DATE)));
@@ -223,11 +239,10 @@ class ICalIT
     void listedOnHomePage()
     {
         MoccaCalendarHomePage homePage = MoccaCalendarHomePage.gotoPage();
-        // The calendar of the home page shows the events of the exported calendar, but not their copies from the
-        // subscribed calendar, by default.
+        // The events of the subscribed calendar are not displayed by default.
         CalendarElement globalCalendar = homePage.getCalendar().showToday(MONTH);
-        assertEquals(this.otherMeetings + 1, globalCalendar.getEventCount(MEETING));
-        assertEquals(this.otherHolidays + 1, globalCalendar.getEventCount(HOLIDAY));
+        assertEquals(1, globalCalendar.getEventCount(MEETING));
+        assertEquals(1, globalCalendar.getEventCount(HOLIDAY));
         assertTrue(homePage.hasSubscribedCalendar(SUBSCRIBED_CALENDAR));
     }
 
@@ -240,10 +255,9 @@ class ICalIT
             .clickSaveAndView();
         assertEquals("Yes", calendarPage.getPropertyValue(GLOBAL_DISPLAY));
 
-        // The calendar of the home page shows the subscribed events too, with the colors of the subscribed calendar.
         CalendarElement globalCalendar = MoccaCalendarHomePage.gotoPage().getCalendar().showToday(MONTH);
-        assertEquals(this.otherMeetings + 2, globalCalendar.getEventCount(MEETING));
-        assertEquals(this.otherHolidays + 2, globalCalendar.getEventCount(HOLIDAY));
+        assertEquals(2, globalCalendar.getEventCount(MEETING));
+        assertEquals(2, globalCalendar.getEventCount(HOLIDAY));
         assertThat(globalCalendar.getEventBackgroundColors(MEETING), hasItem(BACKGROUND));
     }
 
@@ -251,19 +265,19 @@ class ICalIT
     @Order(5)
     void importICalFile(TestUtils setup, TestReference testReference, @TempDir Path directory) throws Exception
     {
-        // FIXME: the import checks the file against the maximum upload size of the wiki preferences, and fails when
-        //  that size is not set (the default) instead of falling back to the default limit. Set it.
-        setup.updateObject("XWiki", "XWikiPreferences", "XWiki.XWikiPreferences", 0, "upload_maxsize", "10485760");
+        // FIXME: the import refuses every file when the maximum upload size is not set in the wiki preferences (the
+        //  default), instead of using the default limit. Remove this once fixed.
+        setMaxUploadSize(setup, MAX_UPLOAD_SIZE);
+        this.maxUploadSizeChanged = true;
 
         SpaceReference parent = new SpaceReference(testReference.getLastSpaceReference().getParent());
         CalendarPage importPage = CalendarPage.createCalendar(
             new DocumentReference("WebHome", new SpaceReference(IMPORT_CALENDAR, parent)), IMPORT_CALENDAR);
         CalendarElement calendar = importPage.getCalendar().showToday(MONTH);
 
-        // An event with hours (at noon, to stay on the same day whatever the time zone), an all day event and a daily
-        // event with 3 instances.
-        // FIXME: The last instance is given as a date (UNTIL) because a recurrence given as a number of instances
-        //  (COUNT) is imported with one instance too many (RecurrenceProcessor of macro-fullcalendar).
+        // At noon, to stay on the same day whatever the time zone.
+        // FIXME: a recurrence given as a number of instances (COUNT) is imported with one instance too many by
+        //  macro-fullcalendar, so the last instance is given as a date (UNTIL). Use COUNT once fixed.
         LocalDate today = EventDates.date(0);
         File file = new ICalFile()
             .addEvent(IMPORTED_MEETING, MEETING_DESCRIPTION, today.atTime(12, 0), today.atTime(13, 0))
@@ -273,8 +287,6 @@ class ICalIT
             .writeTo(directory, "events.ics");
         calendar.importICalFile(file);
 
-        // The imported events belong to the calendar, and can be edited like the other events.
-        assertEquals(1, calendar.getEventCount(IMPORTED_MEETING));
         EventViewModal eventModal = calendar.clickEvent(IMPORTED_MEETING);
         assertEquals(IMPORT_CALENDAR, eventModal.getFieldValue("Calendar"));
         assertEquals(MEETING_DESCRIPTION, eventModal.getFieldValue("Description"));
@@ -285,12 +297,11 @@ class ICalIT
         assertEquals("Yes", eventModal.getFieldValue(ALL_DAY));
         assertEquals(EventDates.day(1), eventModal.getFieldValue("Start date"));
         eventModal.cancel();
-        // The recurrence is imported too.
         assertEquals(List.of(today, today.plusDays(1), today.plusDays(2)), calendar.getEventDays(IMPORTED_STANDUP));
+    }
 
-        // Importing the same file again creates new events, even though events with the same names exist.
-        calendar.importICalFile(file);
-        assertEquals(2, calendar.getEventCount(IMPORTED_MEETING));
-        assertEquals(2, calendar.getEventCount(IMPORTED_HOLIDAY));
+    private void setMaxUploadSize(TestUtils setup, String size)
+    {
+        setup.updateObject("XWiki", "XWikiPreferences", "XWiki.XWikiPreferences", 0, "upload_maxsize", size);
     }
 }

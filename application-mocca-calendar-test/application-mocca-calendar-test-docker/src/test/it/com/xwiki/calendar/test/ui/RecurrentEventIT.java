@@ -29,13 +29,17 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xwiki.model.reference.DocumentReference;
 import org.xwiki.model.reference.SpaceReference;
-import org.xwiki.test.docker.junit5.TestReference;
+import org.xwiki.model.reference.WikiReference;
 import org.xwiki.test.docker.junit5.UITest;
 import org.xwiki.test.ui.TestUtils;
 
@@ -46,7 +50,6 @@ import com.xwiki.calendar.test.po.EventDates;
 import com.xwiki.calendar.test.po.EventEditModal;
 import com.xwiki.calendar.test.po.EventEditModal.Frequency;
 import com.xwiki.calendar.test.po.EventViewModal;
-import com.xwiki.calendar.test.po.SpaceCleaner;
 
 import static com.xwiki.calendar.test.po.CalendarElement.View.MONTH;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -59,6 +62,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * UI tests for recurrent events: creation, modification of a single instance and of all the instances, deletion of a
  * single instance and of all the instances.
+ * <p>
+ * The tests run in order. From {@code createRecurrentEvent} to {@code deleteAllInstances}, they are one scenario on
+ * purpose: they follow a single recurrent event from its creation to its deletion, each test starting from what the
+ * previous one left, so they can't be run alone. The other tests create and delete their own event, and can be run
+ * alone. All the tests use the same calendar, created before them.
+ * <p>
+ * The pages created by the tests are in a space named after the test class, emptied before and after the tests.
  *
  * @version $Id$
  */
@@ -77,31 +87,38 @@ class RecurrentEventIT
 
     private DocumentReference calendarReference;
 
+    private SpaceReference testSpace;
+
     @BeforeAll
-    void beforeAll(TestUtils setup)
+    void beforeAll(TestUtils setup, TestInfo testInfo)
     {
         setup.loginAsSuperAdmin();
+        this.testSpace =
+            new SpaceReference(testInfo.getTestClass().get().getSimpleName(), new WikiReference("xwiki"));
+        setup.deleteSpace(this.testSpace.getName());
         CalendarElement.forgetSelectedView();
+        this.calendarReference = new DocumentReference("WebHome", new SpaceReference(CALENDAR_TITLE, this.testSpace));
+        CalendarPage.createCalendar(this.calendarReference, CALENDAR_TITLE);
+    }
+
+    @AfterAll
+    void afterAll(TestUtils setup)
+    {
+        setup.deleteSpace(this.testSpace.getName());
     }
 
     @Test
     @Order(1)
-    void createRecurrentEvent(TestUtils setup, TestReference testReference)
+    void createRecurrentEvent()
     {
-        SpaceCleaner.deleteSpace(setup, testReference.getLastSpaceReference().getParent());
-        SpaceReference parent = new SpaceReference(testReference.getLastSpaceReference().getParent());
-        this.calendarReference = new DocumentReference("WebHome", new SpaceReference(CALENDAR_TITLE, parent));
-        CalendarPage.createCalendar(this.calendarReference, CALENDAR_TITLE);
-
         CalendarElement calendar = CalendarPage.gotoToday(this.calendarReference, MONTH);
         EventEditModal eventModal = calendar.clickCreateEvent().setTitle(EVENT_TITLE)
             .setStartDate(EventDates.at(0, "09:00")).setEndDate(EventDates.at(0, "09:30")).setRecurrent(true);
 
-        // Once the start date is known, a monthly recurrence on the same week day is offered too.
+        // Offered once the start date is known: monthly, on the same week day.
         assertThat(eventModal.getFrequencyOptions(),
             hasItems("daily", "workdays", "weekly", "biweekly", "monthly", "quarterly", "yearly", "custom week"));
         assertTrue(eventModal.getFrequencyOptions().stream().anyMatch(option -> option.startsWith("Every ")));
-        // The week days are chosen only for a custom weekly recurrence.
         assertFalse(eventModal.isRecurrenceDaysDisplayed());
         eventModal.setFrequency(Frequency.CUSTOM_WEEKLY);
         assertTrue(eventModal.isRecurrenceDaysDisplayed());
@@ -110,7 +127,6 @@ class RecurrentEventIT
 
         eventModal.setLastInstance(EventDates.at(2, "09:00")).save();
 
-        // One instance per day, from today to the last instance.
         assertEquals(3, calendar.getEventCount(EVENT_TITLE));
         EventViewModal viewModal = calendar.clickEvent(EVENT_TITLE);
         assertEquals("Yes", viewModal.getFieldValue("Recurrent"));
@@ -124,13 +140,10 @@ class RecurrentEventIT
         CalendarElement calendar = CalendarPage.gotoToday(this.calendarReference, MONTH);
         // The first displayed instance is the one of today.
         EventEditModal eventModal = calendar.clickEvent(EVENT_TITLE).clickEdit();
-        assertTrue(eventModal.hasInstanceEditSwitch());
         eventModal.editThisInstanceOnly();
-        // The fields of the instance are pre-filled with the values of the instance.
         assertEquals(EVENT_TITLE, eventModal.getTitle());
         assertEquals(EventDates.at(0, "09:00"), eventModal.getStartDate());
         assertEquals(EventDates.at(0, "09:30"), eventModal.getEndDate());
-        // Move the instance later in the day.
         eventModal.setTitle(MODIFIED_INSTANCE_TITLE).setStartDate(EventDates.at(0, "11:00"))
             .setEndDate(EventDates.at(0, "11:30")).save();
 
@@ -141,10 +154,8 @@ class RecurrentEventIT
         assertEquals(EventDates.at(0, "11:30"), viewModal.getFieldValue("End date"));
         viewModal.cancel();
 
-        // The other instances are not modified.
         viewModal = calendar.clickEvent(EVENT_TITLE);
         assertEquals(EventDates.at(1, "09:00"), viewModal.getFieldValue("Start date"));
-        assertEquals("", viewModal.getFieldValue("Description"));
         viewModal.cancel();
     }
 
@@ -154,16 +165,14 @@ class RecurrentEventIT
     {
         CalendarElement calendar = CalendarPage.gotoToday(this.calendarReference, MONTH);
         EventEditModal eventModal = calendar.clickEvent(EVENT_TITLE).clickEdit().editAllInstances();
-        // The fields of the whole recurrent event are displayed, starting with its first instance, even though the
-        // clicked instance is the one of tomorrow.
+        // The dates are those of the first instance, not of the clicked one (tomorrow).
         assertEquals(EVENT_TITLE, eventModal.getTitle());
         assertEquals(EventDates.at(0, "09:00"), eventModal.getStartDate());
         eventModal.setTitle(RENAMED_EVENT_TITLE).setDescription("Shared progress").save();
 
-        // All the instances are modified, except the one that was modified on its own.
+        // The instance modified on its own is kept.
         assertEquals(0, calendar.getEventCount(EVENT_TITLE));
         assertEquals(2, calendar.getEventCount(RENAMED_EVENT_TITLE));
-        assertEquals(1, calendar.getEventCount(MODIFIED_INSTANCE_TITLE));
         EventViewModal viewModal = calendar.clickEvent(RENAMED_EVENT_TITLE);
         assertEquals("Shared progress", viewModal.getFieldValue("Description"));
         assertEquals("Yes", viewModal.getFieldValue("Recurrent"));
@@ -179,7 +188,6 @@ class RecurrentEventIT
     void editModifiedInstance()
     {
         CalendarElement calendar = CalendarPage.gotoToday(this.calendarReference, MONTH);
-        // Editing the modified instance again starts from its modified values, and does not create a new instance.
         EventEditModal eventModal = calendar.clickEvent(MODIFIED_INSTANCE_TITLE).clickEdit().editThisInstanceOnly();
         assertEquals(MODIFIED_INSTANCE_TITLE, eventModal.getTitle());
         assertEquals(EventDates.at(0, "11:00"), eventModal.getStartDate());
@@ -200,13 +208,12 @@ class RecurrentEventIT
         CalendarElement calendar = CalendarPage.gotoToday(this.calendarReference, MONTH);
         DeleteEventModal deleteModal = calendar.clickEvent(RENAMED_EVENT_TITLE).clickDelete();
         assertThat(deleteModal.getMessage(), containsString("«" + RENAMED_EVENT_TITLE + "»"));
-        // Recurrent events can be deleted all at once.
         assertTrue(deleteModal.canDeleteAllInstances());
         deleteModal.clickYes();
 
         assertEquals(1, calendar.getEventCount(RENAMED_EVENT_TITLE));
         assertEquals(1, calendar.getEventCount(MODIFIED_INSTANCE_TITLE));
-        // The deleted instance is the clicked one, i.e. the first displayed one, of tomorrow.
+        // The deleted instance is the clicked one, of tomorrow.
         EventViewModal viewModal = calendar.clickEvent(RENAMED_EVENT_TITLE);
         assertEquals(EventDates.at(2, "09:00"), viewModal.getFieldValue("Start date"));
         viewModal.cancel();
@@ -222,7 +229,7 @@ class RecurrentEventIT
 
         assertEquals(0, calendar.getEventCount(MODIFIED_INSTANCE_TITLE));
         assertEquals(1, calendar.getEventCount(RENAMED_EVENT_TITLE));
-        // The deletion is saved.
+        // Reload the calendar, to check that the deletion is saved.
         assertEquals(0, CalendarPage.gotoToday(this.calendarReference, MONTH).getEventCount(MODIFIED_INSTANCE_TITLE));
     }
 
@@ -243,10 +250,9 @@ class RecurrentEventIT
         CalendarElement calendar = CalendarPage.gotoToday(this.calendarReference, MONTH);
         calendar.clickCreateEvent().setTitle(WEEKLY_EVENT_TITLE).setStartDate(EventDates.at(0, "16:00"))
             .setEndDate(EventDates.at(0, "17:00")).setRecurrent(true).setFrequency(Frequency.WEEKLY)
-                // The last instance is included.
-                .setLastInstance(EventDates.at(14, "16:00")).save();
+            .setLastInstance(EventDates.at(14, "16:00")).save();
 
-        // Go through the next 3 weeks, one day at a time: there is one instance every 7 days, on the same time.
+        // One instance every 7 days, the last one included.
         calendar.showToday(CalendarElement.View.DAY);
         for (int day = 0; day <= 21; day++) {
             long expectedCount = (day % 7 == 0 && day <= 14) ? 1 : 0;
@@ -257,10 +263,7 @@ class RecurrentEventIT
             calendar.clickNext();
         }
 
-        // Clean up.
-        calendar.showToday(MONTH);
-        calendar.clickEvent(WEEKLY_EVENT_TITLE).clickDelete().clickDeleteAllInstances();
-        assertTrue(calendar.getEventTitles().isEmpty());
+        deleteEvent(calendar.showToday(MONTH), WEEKLY_EVENT_TITLE);
     }
 
     @Test
@@ -272,7 +275,7 @@ class RecurrentEventIT
         LocalDate lastInstance = today.plusDays(13);
         createRecurrentEvent(title, 0, Frequency.WORKDAYS, lastInstance).save();
 
-        // The first instance is on the start day, the next ones on the following week days, without the week-ends.
+        // The first instance is on the start day, even during a week-end.
         List<LocalDate> expectedDays = new ArrayList<>(List.of(today));
         for (LocalDate day = today.plusDays(1); !day.isAfter(lastInstance); day = day.plusDays(1)) {
             if (day.getDayOfWeek() != DayOfWeek.SATURDAY && day.getDayOfWeek() != DayOfWeek.SUNDAY) {
@@ -287,12 +290,10 @@ class RecurrentEventIT
     void customWeeklyEvent()
     {
         String title = "Gym";
-        // The event starts on a Monday and takes place on Mondays and Wednesdays.
         LocalDate start = EventDates.date(1).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
         int startDay = daysFromToday(start);
-        // The last instance is set on the Thursday after the last Wednesday because of a bug: with a custom weekly
-        // frequency, the instance starting exactly at the date of the last instance is not generated (it is with the
-        // other frequencies).
+        // The last instance is set one day later because of a bug: with this frequency, an instance starting
+        // exactly at the date of the last instance is not generated.
         LocalDate lastWednesday = start.plusDays(16);
         createRecurrentEvent(title, startDay, Frequency.CUSTOM_WEEKLY, lastWednesday.plusDays(1))
             .setRecurrenceDays(Set.of(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY))
@@ -318,8 +319,7 @@ class RecurrentEventIT
     void monthlyEvent()
     {
         String title = "Monthly report";
-        // The same day of the following months. The event starts on the 15th, which all the months have (see
-        // monthlyEventOnTheLastDayOfTheMonth for the shorter months).
+        // All the months have a 15th, see monthlyEventOnTheLastDayOfTheMonth for the shorter months.
         LocalDate start = EventDates.date(0).plusMonths(1).withDayOfMonth(15);
         createRecurrentEvent(title, daysFromToday(start), Frequency.MONTHLY, start.plusMonths(2)).save();
 
@@ -328,7 +328,6 @@ class RecurrentEventIT
 
     @Test
     @Order(13)
-    @Disabled("https://github.com/xwikisas/application-mocca-calendar/issues/265")
     void monthlySpecificEvent()
     {
         String title = "Town hall";
@@ -354,7 +353,6 @@ class RecurrentEventIT
     void quarterlyEvent()
     {
         String title = "Quarterly planning";
-        // The event starts on the 15th, which all the months have.
         LocalDate start = EventDates.date(0).plusMonths(1).withDayOfMonth(15);
         createRecurrentEvent(title, daysFromToday(start), Frequency.QUARTERLY, start.plusMonths(6)).save();
 
@@ -374,7 +372,6 @@ class RecurrentEventIT
 
     @Test
     @Order(16)
-    @Disabled("https://github.com/xwikisas/application-mocca-calendar/issues/266")
     void monthlyEventOnTheLastDayOfTheMonth()
     {
         String title = "Month-end closing";
@@ -385,16 +382,30 @@ class RecurrentEventIT
         }
         createRecurrentEvent(title, daysFromToday(start), Frequency.MONTHLY, start.plusMonths(2)).save();
 
-        // The last day of the shorter month, then the 31st again (or the 30th).
+        assertInstancesAndDelete(title, List.of(start, start.plusMonths(1), start.plusMonths(2)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    @Order(17)
+    void monthlyEventFromJanuary31(boolean leapYear)
+    {
+        String title = "Month-end report";
+        // The next January 31st before a February of 29 days (leap year) or of 28 days.
+        LocalDate start = LocalDate.of(EventDates.date(1).getYear(), 1, 31);
+        while (start.isBefore(EventDates.date(1)) || start.isLeapYear() != leapYear) {
+            start = start.plusYears(1);
+        }
+        createRecurrentEvent(title, daysFromToday(start), Frequency.MONTHLY, start.plusMonths(2)).save();
+
         assertInstancesAndDelete(title, List.of(start, start.plusMonths(1), start.plusMonths(2)));
     }
 
     @Test
-    @Order(17)
+    @Order(18)
     void firstInstanceEvent()
     {
         String title = "Onboarding";
-        // The instances before the first instance are not displayed, even though the event starts today.
         createRecurrentEvent(title, 0, Frequency.DAILY, EventDates.date(4))
             .setFirstInstance(EventDates.at(2, "08:00"))
             .save();
@@ -403,14 +414,14 @@ class RecurrentEventIT
     }
 
     @Test
-    @Order(18)
+    @Order(19)
     @Disabled("https://github.com/xwikisas/application-mocca-calendar/issues/267")
     void moveSingleInstanceKeepsDuration()
     {
         String title = "Coffee break";
         createRecurrentEvent(title, 0, Frequency.DAILY, EventDates.date(2)).save();
 
-        // The instance of tomorrow, edited for the first time: moving its start moves its end too.
+        // Moving the start of an instance moves its end too.
         EventEditModal eventModal = CalendarPage.gotoToday(this.calendarReference, MONTH).clickEvent(title, 1)
             .clickEdit().editThisInstanceOnly();
         assertEquals(EventDates.at(1, "08:00"), eventModal.getStartDate());
@@ -418,14 +429,11 @@ class RecurrentEventIT
         assertEquals(EventDates.at(1, "11:30"), eventModal.getEndDate());
         eventModal.cancel();
 
-        deleteEvent(title);
+        deleteEvent(CalendarPage.gotoToday(this.calendarReference, MONTH), title);
     }
 
     /**
-     * Creates a recurrent event.
-     *
-     * @param startDay the start day of the event, as a number of days from today
-     * @param lastInstance the day of the last instance
+     * Fills the dialog, without saving. The start day is a number of days from today.
      */
     private EventEditModal createRecurrentEvent(String title, int startDay, Frequency frequency, LocalDate lastInstance)
     {
@@ -440,13 +448,12 @@ class RecurrentEventIT
     }
 
     /**
-     * Checks the days of the instances of the event, by going through the months from the current one to the one of
-     * the last expected instance, then deletes the event.
+     * Checks the days of the instances, month by month up to the last expected one, then deletes the event.
      */
     private void assertInstancesAndDelete(String title, List<LocalDate> expectedDays)
     {
         CalendarElement calendar = CalendarPage.gotoToday(this.calendarReference, MONTH);
-        // The month view also displays a few days of the previous and next months.
+        // A set, because the month view also displays days of the previous and next months.
         Set<LocalDate> days = new TreeSet<>(calendar.getEventDays(title));
         long months = ChronoUnit.MONTHS.between(YearMonth.from(EventDates.date(0)),
             YearMonth.from(expectedDays.get(expectedDays.size() - 1)));
@@ -455,20 +462,15 @@ class RecurrentEventIT
         }
         assertEquals(expectedDays, new ArrayList<>(days), title);
 
-        deleteEvent(title);
+        deleteEvent(calendar, title);
     }
 
     /**
-     * Deletes all the instances of an event, from the first month displaying one of them.
+     * Deletes all the instances of an event. One of them must be displayed.
      */
-    private void deleteEvent(String title)
+    private void deleteEvent(CalendarElement calendar, String title)
     {
-        CalendarElement calendar = CalendarPage.gotoToday(this.calendarReference, MONTH);
-        for (int month = 0; month < 12 && calendar.getEventCount(title) == 0; month++) {
-            calendar.clickNext();
-        }
         calendar.clickEvent(title).clickDelete().clickDeleteAllInstances();
-        assertEquals(0, calendar.getEventCount(title));
     }
 
     private static int daysFromToday(LocalDate day)

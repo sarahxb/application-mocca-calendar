@@ -37,7 +37,7 @@ import org.xwiki.test.ui.po.ViewPage;
  * The home page of the Calendar application.
  *
  * @version $Id$
- * @since 2.22.1
+ * @since 2.23.1
  */
 public class MoccaCalendarHomePage extends ViewPage
 {
@@ -71,14 +71,6 @@ public class MoccaCalendarHomePage extends ViewPage
     public CalendarElement getCalendar()
     {
         return new CalendarElement();
-    }
-
-    /**
-     * @return {@code true} if the current user can create calendars
-     */
-    public boolean canCreateCalendar()
-    {
-        return getDriver().hasElementWithoutWaiting(CREATE_BUTTON);
     }
 
     /**
@@ -118,8 +110,8 @@ public class MoccaCalendarHomePage extends ViewPage
         LiveTableElement calendars = new LiveTableElement(CALENDARS_LIVETABLE);
         calendars.waitUntilReady();
         calendars.filterColumn(TITLE_FILTER, title);
-        // Several calendars can have the same title: find the action of the given calendar page, whose full name is
-        // passed in the URL of the export. The action is added to the rows once they are displayed.
+        // Several calendars can have the same title, so find the export by page. The links are added once the rows are
+        // displayed.
         String fullName =
             getUtil().serializeReference(calendarReference.removeParent(calendarReference.getWikiReference()));
         By exportLinks = By.cssSelector("table#" + CALENDARS_LIVETABLE + " a.actionical");
@@ -167,9 +159,8 @@ public class MoccaCalendarHomePage extends ViewPage
         if (calendars.hasRow(CALENDAR_COLUMN, title)) {
             return true;
         }
-        // The livetable filters on the stored title, so a computed title (such as the translated title of the default
-        // calendar) never matches the filter. Such a title is stored as a script starting with "$", which comes before
-        // any letter in the default ascending order on the title, so it is listed on the first page without filter.
+        // The filter doesn't match the translated title of the default calendar, which is on the first page without
+        // filter.
         calendars.filterColumn(TITLE_FILTER, "");
         return calendars.hasRow(CALENDAR_COLUMN, title);
     }
@@ -178,18 +169,17 @@ public class MoccaCalendarHomePage extends ViewPage
     {
         getDriver().findElement(button).click();
 
-        // The button passes the template in the URL, so XWiki hides the page type picker and the platform
-        // CreatePagePage, which requires that picker, cannot be used.
+        // CreatePagePage can't be used: it needs the page type picker, hidden when the URL gives the template.
         DocumentPicker documentPicker = new DocumentPicker(getDriver().findElement(By.className("location-picker")));
         documentPicker.setTitle(title);
         documentPicker.waitForName(title);
         documentPicker.setParent(getUtil().serializeReference(parent.removeParent(parent.getWikiReference())));
-        // Depending on the XWiki version, the page type can still be chosen even if the button specifies the template.
+        // Some XWiki versions still display the picker.
         if (getDriver().hasElementWithoutWaiting(PAGE_TYPE_PICKER)) {
             new PageTypePicker().selectTemplateByValue(templateProvider);
         }
 
-        // The form can be submitted by JavaScript after its asynchronous validation, so wait for the reload.
+        // The form can be submitted after an asynchronous validation.
         getDriver().addPageNotYetReloadedMarker();
         getDriver().findElement(By.cssSelector("form#create input[type='submit']")).click();
         getDriver().waitUntilPageIsReloaded();
